@@ -921,7 +921,7 @@ const brTn=()=>{
   if(g.m==='br_cam')return `CÂMARA (${g.uf} · ${g.seats} CAD.) · RODADA ${g.week}/${g.max}`;
   if(g.rule=='br'){
     if(g.round==2){
-      const r2w=g.week-(g.r1End||40);
+      const r2w=g.week;
       return `2º TURNO · RODADA ${r2w}/${g.r2Len||20}`;
     }
     return `1º TURNO · RODADA ${g.week}/${g.nextC}`;
@@ -929,6 +929,7 @@ const brTn=()=>{
   return `RODADA ${g.week} · CONTAGEM NA ${g.nextC}ª`;
 };
 
+const isSpectator=()=>!!(g&&g.round==2&&g.finalists&&g.finalists.length>=2&&!g.finalists.includes(g.h)&&!(g.mp&&g.mp.mode==='local'));
 function setDiff(d){AI_DIFF=d;document.querySelectorAll('.dbtn[data-d]').forEach(b=>b.classList.toggle('on',+b.dataset.d===d))}
 function diffSelectorHTML(){
   const lbl=['1 · Iniciante','2 · Fácil','3 · Normal','4 · Difícil','5 · Mestre'];
@@ -1402,6 +1403,7 @@ function build(){
   },1000);
 
   const isMP=g.mp&&g.mp.mode;
+  const spec=isSpectator();
   const mpTag=isMP?(g.mp.mode==='online'?` · ONLINE (${g.mp.code})`:` · JOGADOR ${g.h+1}`):'';
   const isMuniMode=g.m==='br_sen'||g.m==='br_cam';
   const unitWord=isMuniMode?'um município':'um estado';
@@ -1417,7 +1419,7 @@ function build(){
       <div class="rt"><s>★</s><s>★</s><s>★</s> <span id="tn"></span>${mpTag} <small id="tm">⏱ 10:00</small> <s>★</s><s>★</s><s>★</s></div>
       <button class="et" id="ew" onclick="endTurn()">FIM DO<br>TURNO</button>
     </div>
-    <div class="sub">Toque em ${unitWord} no mapa para planejar seus blocos (máx. ${MAX_STEP_PER_TURN}/turno)</div>
+    <div class="sub">${spec?`👀 Você não foi para o 2º turno. Assistindo: <b>${g.cs[g.finalists[0]].n}</b> × <b>${g.cs[g.finalists[1]].n}</b> — quem joga são os finalistas (bot incluso). Seu turno é enviado automaticamente.`:`Toque em ${unitWord} no mapa para planejar seus blocos (máx. ${MAX_STEP_PER_TURN}/turno)`}</div>
     ${muniSearchBar}
     <div id="nw"></div>
     <div class="stage">
@@ -1434,7 +1436,7 @@ function build(){
     <div class="bot" id="bot"></div>`;
 
   const mw=$('#mw');
-  mw.addEventListener('click',e=>{const t=e.target.closest('[data-i]');if(t)sel(+t.dataset.i)});
+  mw.addEventListener('click',e=>{const t=e.target.closest('[data-i]');if(t){if(isSpectator())showStateResultModal(+t.dataset.i);else sel(+t.dataset.i)}});
   mw.addEventListener('mousemove',e=>{
     const t=e.target.closest('[data-i]'),tip=$('#htip');
     if(!tip)return;
@@ -1450,6 +1452,12 @@ function build(){
   g.bw=Math.max(300,Math.min(mw.clientWidth,(innerHeight-(innerWidth>innerHeight?215:325))*VB[2]/VB[3]));
   $('#sv').style.width=g.bw+'px';
   upd();
+  if(spec){
+    const ew=$('#ew');if(ew){ew.innerHTML='ASSISTINDO';ew.disabled=true;ew.style.opacity=.6}
+    document.querySelectorAll('.rail .rb').forEach(b=>{b.disabled=true;b.style.opacity=.5});
+    const key=g.round+'-'+g.week;
+    if(g.specSentKey!==key){g.specSentKey=key;setTimeout(()=>{if(g&&isSpectator()){g.pl[g.h]=S.map(()=>0);g.pln[g.h]=[0,0,0,0,0,0];endTurn()}},900)}
+  }
 }
 
 function jumpToMuni(val){
@@ -1597,13 +1605,13 @@ function showSp(h){
   if(!d){
     d=document.createElement('div');
     d.id='sp';
-    d.onclick=e=>{if(e.target==d){g.sel=null;upd()}};
+    d.onclick=e=>{if(e.target==d){g.sel=null;closeSp();if(document.getElementById('bot'))upd()}};
     document.body.appendChild(d);
   }
-  d.innerHTML=`<div class="spc"><button class="x" onclick="g.sel=null;upd()">X</button><div class="sph">${S[g.sel][0]}</div>${h}</div>`;
+  d.innerHTML=`<div class="spc"><button class="x" onclick="g.sel=null;closeSp();if(document.getElementById('bot'))upd()">X</button><div class="sph">${S[g.sel][0]}</div>${h}</div>`;
 }
 function closeSp(){document.getElementById('sp')?.remove()}
-function sel(i){g.sel=i;upd()}
+function sel(i){if(isSpectator()||!document.getElementById('bot')){showStateResultModal(i);return}g.sel=i;upd()}
 
 function setRung(r){
   const i=g.sel,k=g.h;
@@ -1840,6 +1848,7 @@ function resolveAllPlans(){
   g.pl=g.cs.map(()=>S.map(()=>0));
   g.pln=g.cs.map(()=>[0,0,0,0,0,0]);
   g.sel=null;
+  closeSp();
 
   g.trig=isBRMode(g.m)
     ?g.week>=g.nextC
@@ -2122,14 +2131,15 @@ function brBallot(){
   const act=g.cs.map((_,k)=>k).filter(k=>g.cs[k].act).sort((a,b)=>sc[b]-sc[a]);
   g.finalists=act.slice(0,2);
   const winR1=act.length>2&&brPct(act[0])>50;
-  const userInR2=g.finalists.includes(g.h)||(g.mp&&g.mp.mode);
+  const userInR2=g.finalists.includes(g.h);
+  const anyHumanInR2=(g.mp&&g.mp.mode==='local')?g.finalists.some(k=>k<2):userInR2;
   const subTitle=winR1
     ?`${g.cs[act[0]].n} atingiu ${brPct(act[0]).toFixed(1)}% dos votos válidos e venceu no 1º Turno!`
     :`Os 2 mais votados avançam para o 2º Turno (${g.r2Len||20} rodadas) · Clique nos estados para ver a votação`;
   const btnLabel=winR1
     ?'VER RESULTADO FINAL ›'
-    :(userInR2?'INICIAR 2º TURNO ›':'SIMULAR 2º TURNO E VER FINAL ›');
-  const btnAct=winR1?'final()':(userInR2?'startRound2()':'simRound2AndFinal()');
+    :(anyHumanInR2?'INICIAR 2º TURNO ›':(g.mp&&g.mp.mode?'ASSISTIR 2º TURNO ›':'SIMULAR 2º TURNO E VER FINAL ›'));
+  const btnAct=winR1?'final()':((g.mp&&g.mp.mode)||userInR2?'startRound2()':'simRound2AndFinal()');
 
   app.innerHTML=ghost()+`<div class="sc"><h1>APURAÇÃO DO 1º TURNO</h1><h2>${subTitle}</h2>
     <div class="mw" id="r1map" style="max-width:580px;margin:10px auto;position:relative">${mapSVG(1)}</div>
@@ -2714,6 +2724,9 @@ function mpGuestSendPick(){
 
 function submitOnlinePlan(){
   const me=g.h;
+  const key=g.round+'-'+g.week;
+  if(g.mp.sentKey===key)return;
+  g.mp.sentKey=key;
   g.mp.ready[me]=1;
   if(g.mp.role==='guest'){
     mpSend({type:'plan',k:me,pl:g.pl[me],pln:g.pln[me]});
