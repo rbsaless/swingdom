@@ -2538,10 +2538,18 @@ function showPassScreen(){
   </div>`;
 }
 
+const MP_ICE={config:{iceServers:[
+  {urls:'stun:stun.l.google.com:19302'},
+  {urls:'stun:stun1.l.google.com:19302'},
+  {urls:'turn:openrelay.metered.ca:80',username:'openrelayproject',credential:'openrelayproject'},
+  {urls:'turn:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'},
+  {urls:'turn:openrelay.metered.ca:443?transport=tcp',username:'openrelayproject',credential:'openrelayproject'}
+]}};
+function mpErr(e){const m='Erro de conexão: '+((e&&e.type)||(e&&e.message)||e);const el=document.getElementById('mpst');if(el)el.textContent=m;toast(m)}
 function hostOnlineMP(country){
   if(typeof Peer==='undefined')return toast('PeerJS indisponível no momento');
   const code=Math.random().toString(36).slice(2,7).toUpperCase();
-  const peer=new Peer('tw270-'+code);
+  const peer=new Peer('tw270-'+code,MP_ICE);
   app.innerHTML=ghost()+logo+`<div class="mpbox fade">
     <h2>SALA CRIADA</h2>
     <p>Envie este código para seu adversário:</p>
@@ -2549,6 +2557,7 @@ function hostOnlineMP(country){
     <p id="mpst" style="color:var(--mu)">Aguardando conexão do Jogador 2...</p>
     <p class="row"><button class="b g" onclick="try{peer.destroy()}catch(e){}mpMenu()">Cancelar</button></p>
   </div>`;
+  peer.on('error',mpErr);
   peer.on('connection',conn=>{
     conn.on('open',()=>{
       startLocalMP(country);
@@ -2564,9 +2573,12 @@ function joinOnlineMP(){
   if(typeof Peer==='undefined')return toast('PeerJS indisponível no momento');
   const code=($('#mpcodein')?.value||'').trim().toUpperCase();
   if(code.length<4)return toast('Digite um código válido');
-  const peer=new Peer();
+  const peer=new Peer(undefined,MP_ICE);
+  toast('Conectando na sala '+code+'...');
+  peer.on('error',mpErr);
   peer.on('open',()=>{
-    const conn=peer.connect('tw270-'+code);
+    const conn=peer.connect('tw270-'+code,{reliable:true});
+    conn.on('error',mpErr);
     conn.on('data',msg=>{
       if(msg.type==='init'){
         startLocalMP(msg.country);
