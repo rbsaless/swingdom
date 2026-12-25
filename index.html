@@ -2,7 +2,7 @@
 <html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Corrida dos 270</title>
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <style>
 :root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--o1:#d4deea;--o2:#aebfd4;--card:#fff;--tx:#1b2430;--mu:#667085;--bd:#d0d5dd;--D:#1f6feb;--R:#d92d3a;--or:#f26a0c;--land:#f7f8fa;--ln:#c3ccd8;--bg:#eef1f5;--sk:#2f3a4a}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--o1:#1b2433;--o2:#0f1622;--card:#222a36;--tx:#eef1f5;--mu:#98a2b3;--bd:#344054;--land:#39434f;--ln:#566170;--bg:#2c3645;--sk:#fff}}
@@ -2538,63 +2538,81 @@ function showPassScreen(){
   </div>`;
 }
 
-const MP_ICE={config:{iceServers:[
-  {urls:'stun:stun.l.google.com:19302'},
-  {urls:'stun:stun1.l.google.com:19302'},
-  {urls:'turn:openrelay.metered.ca:80',username:'openrelayproject',credential:'openrelayproject'},
-  {urls:'turn:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'},
-  {urls:'turn:openrelay.metered.ca:443?transport=tcp',username:'openrelayproject',credential:'openrelayproject'}
-]}};
-function mpErr(e){const m='Erro de conexão: '+((e&&e.type)||(e&&e.message)||e);const el=document.getElementById('mpst');if(el)el.textContent=m;toast(m)}
+// Multiplayer online via Supabase Realtime (broadcast por código de sala)
+const MP_SB_URL='https://htijugcethvjdvtxtayq.supabase.co';
+const MP_SB_KEY='sb_publishable_kQCU1m8GmLIbxFnyXN8ORg_6-xDl99r';
+let mpClient=null;
+function mpSB(){if(!mpClient)mpClient=window.supabase.createClient(MP_SB_URL,MP_SB_KEY);return mpClient}
+function mpStatus(m){const el=document.getElementById('mpst');if(el)el.textContent=m}
+function mpSend(msg){if(g&&g.mp&&g.mp.chan)g.mp.chan.send({type:'broadcast',event:'msg',payload:msg})}
+function mpChannel(code,onMsg){
+  const chan=mpSB().channel('swingdom-'+code,{config:{broadcast:{self:false}}});
+  chan.on('broadcast',{event:'msg'},({payload})=>onMsg(payload));
+  return chan;
+}
+
 function hostOnlineMP(country){
-  if(typeof Peer==='undefined')return toast('PeerJS indisponível no momento');
+  if(!window.supabase)return toast('Supabase indisponível no momento');
   const code=Math.random().toString(36).slice(2,7).toUpperCase();
-  const peer=new Peer('tw270-'+code,MP_ICE);
   app.innerHTML=ghost()+logo+`<div class="mpbox fade">
     <h2>SALA CRIADA</h2>
     <p>Envie este código para seu adversário:</p>
     <div class="mpcode">${code}</div>
-    <p id="mpst" style="color:var(--mu)">Aguardando conexão do Jogador 2...</p>
-    <p class="row"><button class="b g" onclick="try{peer.destroy()}catch(e){}mpMenu()">Cancelar</button></p>
+    <p id="mpst" style="color:var(--mu)">Conectando ao servidor...</p>
+    <p class="row"><button class="b g" onclick="mpMenu()">Cancelar</button></p>
   </div>`;
-  peer.on('error',mpErr);
-  peer.on('connection',conn=>{
-    conn.on('open',()=>{
+  let started=false;
+  const chan=mpChannel(code,msg=>{
+    if(msg.type==='hello'&&!started){
+      started=true;
       startLocalMP(country);
-      g.mp={mode:'online',role:'host',code,peer,conn,ready:[0,0]};
-      conn.send({type:'init',country,state:{v:g.v,fund:g.fund,max:g.max,nextC:g.nextC}});
+      g.mp={mode:'online',role:'host',code,chan,ready:[0,0]};
+      mpSend({type:'init',country,state:{v:g.v,fund:g.fund,max:g.max,nextC:g.nextC}});
       build();
-    });
-    conn.on('data',msg=>handleOnlineData(msg));
+    }else if(started)handleOnlineData(msg);
+  });
+  chan.subscribe(st=>{
+    if(st==='SUBSCRIBED')mpStatus('Aguardando conexão do Jogador 2...');
+    else if(st==='CHANNEL_ERROR'||st==='TIMED_OUT')mpStatus('Erro de conexão com o servidor ('+st+'). Recarregue e tente de novo.');
   });
 }
 
 function joinOnlineMP(){
-  if(typeof Peer==='undefined')return toast('PeerJS indisponível no momento');
+  if(!window.supabase)return toast('Supabase indisponível no momento');
   const code=($('#mpcodein')?.value||'').trim().toUpperCase();
   if(code.length<4)return toast('Digite um código válido');
-  const peer=new Peer(undefined,MP_ICE);
-  toast('Conectando na sala '+code+'...');
-  peer.on('error',mpErr);
-  peer.on('open',()=>{
-    const conn=peer.connect('tw270-'+code,{reliable:true});
-    conn.on('error',mpErr);
-    conn.on('data',msg=>{
-      if(msg.type==='init'){
-        startLocalMP(msg.country);
-        g.h=1;
-        Object.assign(g,msg.state);
-        g.mp={mode:'online',role:'guest',code,peer,conn,ready:[0,0]};
-        build();
-      }else handleOnlineData(msg);
-    });
+  app.innerHTML=ghost()+logo+`<div class="mpbox fade">
+    <h2>ENTRANDO NA SALA ${code}</h2>
+    <p id="mpst" style="color:var(--mu)">Conectando ao servidor...</p>
+    <p class="row"><button class="b g" onclick="mpMenu()">Cancelar</button></p>
+  </div>`;
+  let started=false,helloTimer=null;
+  const chan=mpChannel(code,msg=>{
+    if(msg.type==='init'&&!started){
+      started=true;
+      if(helloTimer)clearInterval(helloTimer);
+      startLocalMP(msg.country);
+      g.h=1;
+      Object.assign(g,msg.state);
+      g.mp={mode:'online',role:'guest',code,chan,ready:[0,0]};
+      build();
+    }else if(started)handleOnlineData(msg);
+  });
+  chan.subscribe(st=>{
+    if(st==='SUBSCRIBED'){
+      mpStatus('Sala encontrada, aguardando o anfitrião iniciar...');
+      const hello=()=>{if(!started)chan.send({type:'broadcast',event:'msg',payload:{type:'hello'}})};
+      hello();
+      helloTimer=setInterval(hello,2000);
+      setTimeout(()=>{if(!started){clearInterval(helloTimer);mpStatus('Ninguém respondeu nessa sala. Confira o código e se o anfitrião está com a sala aberta.')}},30000);
+    }else if(st==='CHANNEL_ERROR'||st==='TIMED_OUT')mpStatus('Erro de conexão com o servidor ('+st+'). Recarregue e tente de novo.');
   });
 }
 
 function submitOnlinePlan(){
   const me=g.h;
   g.mp.ready[me]=1;
-  g.mp.conn.send({type:'plan',k:me,pl:g.pl[me],pln:g.pln[me]});
+  mpSend({type:'plan',k:me,pl:g.pl[me],pln:g.pln[me]});
   if(g.mp.ready[0]&&g.mp.ready[1]){
     g.mp.ready=[0,0];
     resolveAllPlans();
