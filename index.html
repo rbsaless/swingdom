@@ -2485,18 +2485,20 @@ function historyView(){
 }
 
 // Multiplayer 1x1 (Local e Online via PeerJS)
+// ===== Multiplayer configurável: candidato, nº de jogadores (humanos + bots) e rodadas =====
+let MPC=null;
 function mpMenu(){
   app.innerHTML=ghost()+logo+`<h2>MULTIPLAYER 1x1</h2>
     <div class="mpbox fade">
-      <p style="color:var(--mu);margin-top:0">Dispute a presidência contra outro jogador no mesmo aparelho (passando a vez) ou online por código de sala.</p>
+      <p style="color:var(--mu);margin-top:0">Dispute a presidência contra outro jogador no mesmo aparelho ou online por código de sala. Você escolhe seu candidato, o número de jogadores (vocês dois + bots) e o número de rodadas.</p>
       <div class="row" style="margin:14px 0">
-        <button class="b" onclick="startLocalMP('us')">🗽 Local 1x1 (EUA)</button>
-        <button class="b" onclick="startLocalMP('br')">🌴 Local 1x1 (Brasil)</button>
+        <button class="b" onclick="mpConfig('us','local')">🗽 Local (EUA)</button>
+        <button class="b" onclick="mpConfig('br','local')">🌴 Local (Brasil)</button>
       </div>
       <hr style="border:0;border-top:1px solid var(--bd);margin:14px 0">
       <div class="row">
-        <button class="b g" onclick="hostOnlineMP('us')">🌐 Criar Sala (EUA)</button>
-        <button class="b g" onclick="hostOnlineMP('br')">🌐 Criar Sala (Brasil)</button>
+        <button class="b g" onclick="mpConfig('us','online')">🌐 Criar Sala (EUA)</button>
+        <button class="b g" onclick="mpConfig('br','online')">🌐 Criar Sala (Brasil)</button>
       </div>
       <div class="row" style="margin-top:12px;align-items:center">
         <input id="mpcodein" class="mpinp" maxlength="6" placeholder="CÓDIGO">
@@ -2505,16 +2507,91 @@ function mpMenu(){
     </div>
     <p class="row"><button class="b g" onclick="window.title()">Voltar</button></p>`;
 }
-
-function startLocalMP(country){
-  const isBR=country==='br';
+function mpConfig(country,mode){
+  MPC={country,mode,total:5,r1:25,r2:5,usFirst:5,usEvery:5,diff:3,picks:[],chan:null,code:null};
+  mpConfigScreen();
+}
+function mpSet(k,v){MPC[k]=v;mpConfigScreen()}
+function mpConfigScreen(){
+  const isBR=MPC.country==='br';
+  const totals=isBR?[2,3,4,5,6,8,10,14]:[2,3,4,5,6,8];
+  const btn=(on,act,label)=>`<button type="button" class="dbtn ${on?'on':''}" onclick="${act}">${label}</button>`;
+  app.innerHTML=ghost()+logo+`<h2>${MPC.mode==='online'?'CRIAR SALA':'MULTIPLAYER LOCAL'} · ${isBR?'BRASIL':'EUA'}</h2>
+    <div class="mpbox fade" style="max-width:520px">
+      <p style="color:var(--mu);margin-top:0">Jogadores: ${MPC.mode==='online'?'você + adversário online':'Jogador 1 + Jogador 2'}${MPC.total>2?` + ${MPC.total-2} bot(s)`:''}</p>
+      <div class="diffbar"><span>👥 Jogadores:</span>${totals.map(n=>btn(MPC.total===n,`mpSet('total',${n})`,n)).join('')}</div>
+      ${isBR?`<div class="diffbar"><span>🗳️ Rodadas 1º/2º turno:</span>${[[10,3],[25,5],[30,10],[40,20]].map(([a,b])=>btn(MPC.r1===a&&MPC.r2===b,`MPC.r1=${a};MPC.r2=${b};mpConfigScreen()`,`${a}/${b}`)).join('')}</div>
+      <div class="grp"><span><b>1º Turno</b> (rodadas)</span><input type="number" min="5" max="80" value="${MPC.r1}" style="width:58px;text-align:center;font-weight:800;padding:6px;border-radius:6px;border:1px solid var(--bd);background:var(--card);color:var(--tx)" onchange="MPC.r1=Math.max(5,Math.min(80,+this.value||25));mpConfigScreen()"></div>
+      <div class="grp"><span><b>2º Turno</b> (rodadas)</span><input type="number" min="2" max="40" value="${MPC.r2}" style="width:58px;text-align:center;font-weight:800;padding:6px;border-radius:6px;border:1px solid var(--bd);background:var(--card);color:var(--tx)" onchange="MPC.r2=Math.max(2,Math.min(40,+this.value||5));mpConfigScreen()"></div>`
+      :`<div class="grp"><span><b>1ª contagem</b> no turno</span><input type="number" min="1" max="40" value="${MPC.usFirst}" style="width:58px;text-align:center;font-weight:800;padding:6px;border-radius:6px;border:1px solid var(--bd);background:var(--card);color:var(--tx)" onchange="MPC.usFirst=Math.max(1,+this.value||5);mpConfigScreen()"></div>
+      <div class="grp"><span><b>Depois, contar a cada</b> (turnos)</span><input type="number" min="1" max="40" value="${MPC.usEvery}" style="width:58px;text-align:center;font-weight:800;padding:6px;border-radius:6px;border:1px solid var(--bd);background:var(--card);color:var(--tx)" onchange="MPC.usEvery=Math.max(1,+this.value||5);mpConfigScreen()"></div>`}
+      ${MPC.total>2?`<div class="diffbar"><span>🤖 Dificuldade dos bots:</span>${[1,2,3,4,5].map(d=>btn(MPC.diff===d,`mpSet('diff',${d})`,['Fácil','Normal','Difícil','Expert','Lenda'][d-1])).join('')}</div>`:''}
+      <p class="row" style="margin-top:14px"><button class="b" onclick="mpPartyScreen(0)">Escolher meu candidato ›</button></p>
+    </div>
+    <p class="row"><button class="b g" onclick="mpMenu()">Voltar</button></p>`;
+}
+function mpParties(){return MPC.country==='br'?BRP:['D','R','I']}
+function mpPartyScreen(who){
+  const isBR=MPC.country==='br';setCountry(isBR?'br':'us');
+  const title=MPC.mode==='local'?(who===0?'JOGADOR 1 · ESCOLHA O PARTIDO':'JOGADOR 2 · ESCOLHA O PARTIDO'):'ESCOLHA SEU PARTIDO';
+  app.innerHTML=ghost()+logo+`<h2>${title}</h2>
+    <div class="row fade">${mpParties().map(k=>`<button class="pb" style="background:${CP[k]};width:136px;height:120px;font-size:.7rem" onclick="mpCandScreen(${who},'${k}')">${PN[k].toUpperCase()} (${k})</button>`).join('')}</div>
+    <p class="row"><button class="b g" onclick="${who===1&&MPC.mode==='local'?'mpPartyScreen(0)':'mpConfigScreen()'}">Voltar</button></p>`;
+}
+function mpCandScreen(who,p){
+  const taken=MPC.picks.map(x=>x.p+':'+x.j);
+  app.innerHTML=ghost()+logo+`<h2>ESCOLHA ${MPC.mode==='local'&&who===1?'O CANDIDATO DO JOGADOR 2':'SEU CANDIDATO'} (${p})</h2>
+    <div class="car fade">${POOL[p].map((c,j)=>{
+      const dis=taken.includes(p+':'+j);
+      return `<button class="pc" ${dis?'disabled style="opacity:.35;cursor:not-allowed"':''} onclick="mpPick(${who},'${p}',${j})"><div class="a" style="background:${CP[p]}">${av(candSk(p,j),'#fff',106)}</div><div class="n"><b>${c[0]}</b>${dis?'<small>Já escolhido</small>':''}<small>Carisma ${'★'.repeat(c[1])}</small><small>Dinheiro ${'★'.repeat(c[2])}</small><small>Organização ${'★'.repeat(c[3])}</small></div></button>`;
+    }).join('')}</div>
+    <p class="row"><button class="b g" onclick="mpPartyScreen(${who})">Voltar</button></p>`;
+}
+function mpPick(who,p,j){
+  MPC.picks[who]={p,j};
+  if(MPC.mode==='local'&&who===0)return mpPartyScreen(1);
+  if(MPC.mode==='local')return startLocalMP();
+  if(MPC.role==='guest')return mpGuestSendPick();
+  hostOnlineMP();
+}
+function mpBotDescriptors(humans,total,country){
+  const used=new Set(humans.map(x=>x.p+':'+x.j));
+  const bots=[];
+  if(country==='br'){
+    const parties=BRP.filter(q=>!humans.some(h=>h.p===q)).sort(()=>Math.random()-.5);
+    for(const q of parties){
+      if(humans.length+bots.length>=total)break;
+      const avail=POOL[q].map((_,i)=>i).filter(i=>!used.has(q+':'+i));
+      if(!avail.length)continue;
+      const j=avail[Math.random()*avail.length|0];
+      used.add(q+':'+j);bots.push({p:q,j});
+    }
+    while(humans.length+bots.length<total){
+      const q=BRP[Math.random()*BRP.length|0];
+      const avail=POOL[q].map((_,i)=>i).filter(i=>!used.has(q+':'+i));
+      if(!avail.length)break;
+      const j=avail[Math.random()*avail.length|0];
+      used.add(q+':'+j);bots.push({p:q,j});
+    }
+  }else{
+    const order=['D','R','I','D','R','D','R','I'];
+    for(const q of order){
+      if(humans.length+bots.length>=total)break;
+      const avail=POOL[q].map((_,i)=>i).filter(i=>!used.has(q+':'+i));
+      if(!avail.length)continue;
+      const j=avail[Math.random()*avail.length|0];
+      used.add(q+':'+j);bots.push({p:q,j});
+    }
+  }
+  return bots;
+}
+function startMPGame(descriptors,humanIdx,cfg,mpMeta){
+  const isBR=cfg.country==='br';
   setCountry(isBR?'br':'us');
-  const c1=isBR?mkc(POOL.PT[0],'PT',0):mkc(POOL.D[0],'D',0);
-  const c2=isBR?mkc(POOL.PL[0],'PL',0):mkc(POOL.R[0],'R',0);
-  const cs=[c1,c2];
-  cs.forEach((c,k)=>c.col=isBR?CP[c.p]:PCL[k]);
+  const cs=descriptors.map(d=>mkc(POOL[d.p][d.j],d.p,d.j));
+  cs.forEach((c,k)=>c.col=isBR?CP[c.p]:PCL[k%PCL.length]);
   g={
-    m:isBR?'br':'gen',cs,h:0,diff:3,
+    m:isBR?'br':'gen',cs,h:humanIdx,diff:cfg.diff||3,
     v:S.map(()=>cs.map(()=>0)),
     fund:cs.map(c=>220+(c.mon-3)*25),
     spent:cs.map(()=>0),
@@ -2522,14 +2599,19 @@ function startLocalMP(country){
     pln:cs.map(()=>[0,0,0,0,0,0]),
     nr:cs.map(()=>[0,0,0,0,0,0]),
     lock:{},conf:cs.map(()=>[]),decay:cs.map(()=>null),
-    nextB:100,week:1,max:isBR?25:20,sel:null,pf:0,qz:0,zoom:1,base:cs.map(()=>0),savedHist:0,
-    mp:{mode:'local',turnPhase:0}
+    nextB:100,week:1,max:20,sel:null,pf:0,qz:0,zoom:1,base:cs.map(()=>0),savedHist:0,
+    mp:mpMeta
   };
-  if(isBR){g.rule='br';g.round=1;g.r1End=25;g.r2Len=5;g.nextC=25}else{g.nextC=US_FIRST;g.max=Math.max(g.max,g.nextC)}
-  g.rankOrder=[0,1];
+  if(isBR){g.rule='br';g.round=1;g.r1End=cfg.r1;g.r2Len=cfg.r2;g.nextC=cfg.r1;g.max=cfg.r1}
+  else{US_FIRST=cfg.usFirst;US_EVERY=cfg.usEvery;g.nextC=cfg.usFirst;g.max=Math.max(20,g.nextC)}
+  g.rankOrder=cs.map((_,k)=>k);
   build();
 }
-
+function startLocalMP(){
+  const humans=[MPC.picks[0],MPC.picks[1]];
+  const descriptors=[...humans,...mpBotDescriptors(humans,MPC.total,MPC.country)];
+  startMPGame(descriptors,0,MPC,{mode:'local',turnPhase:0});
+}
 function showPassScreen(){
   app.innerHTML=ghost()+logo+`<div class="mpbox fade" style="margin-top:10vh">
     <h2>PASSE O APARELHO PARA O JOGADOR 2</h2>
@@ -2544,33 +2626,40 @@ const MP_SB_KEY='sb_publishable_kQCU1m8GmLIbxFnyXN8ORg_6-xDl99r';
 let mpClient=null;
 function mpSB(){if(!mpClient)mpClient=window.supabase.createClient(MP_SB_URL,MP_SB_KEY);return mpClient}
 function mpStatus(m){const el=document.getElementById('mpst');if(el)el.textContent=m}
-function mpSend(msg){if(g&&g.mp&&g.mp.chan)g.mp.chan.send({type:'broadcast',event:'msg',payload:msg})}
+function mpSend(msg){const chan=(g&&g.mp&&g.mp.chan)||(MPC&&MPC.chan);if(chan)chan.send({type:'broadcast',event:'msg',payload:msg})}
 function mpChannel(code,onMsg){
   const chan=mpSB().channel('swingdom-'+code,{config:{broadcast:{self:false}}});
   chan.on('broadcast',{event:'msg'},({payload})=>onMsg(payload));
   return chan;
 }
+function mpCfgPayload(){return{country:MPC.country,total:MPC.total,r1:MPC.r1,r2:MPC.r2,usFirst:MPC.usFirst,usEvery:MPC.usEvery,diff:MPC.diff}}
 
-function hostOnlineMP(country){
+function hostOnlineMP(){
   if(!window.supabase)return toast('Supabase indisponível no momento');
   const code=Math.random().toString(36).slice(2,7).toUpperCase();
+  MPC.code=code;MPC.role='host';
   app.innerHTML=ghost()+logo+`<div class="mpbox fade">
     <h2>SALA CRIADA</h2>
     <p>Envie este código para seu adversário:</p>
     <div class="mpcode">${code}</div>
+    <p style="color:var(--mu)">${MPC.country==='br'?'Brasil':'EUA'} · ${MPC.total} jogadores (${MPC.total-2} bot(s)) · ${MPC.country==='br'?MPC.r1+'/'+MPC.r2+' rodadas':'contagem '+MPC.usFirst+'/'+MPC.usEvery}</p>
     <p id="mpst" style="color:var(--mu)">Conectando ao servidor...</p>
     <p class="row"><button class="b g" onclick="mpMenu()">Cancelar</button></p>
   </div>`;
   let started=false;
   const chan=mpChannel(code,msg=>{
     if(msg.type==='hello'&&!started){
+      mpSend({type:'cfg',cfg:mpCfgPayload(),taken:[MPC.picks[0]]});
+      mpStatus('Adversário entrou! Aguardando ele escolher o candidato...');
+    }else if(msg.type==='pick'&&!started){
       started=true;
-      startLocalMP(country);
-      g.mp={mode:'online',role:'host',code,chan,ready:[0,0]};
-      mpSend({type:'init',country,state:{v:g.v,fund:g.fund,max:g.max,nextC:g.nextC}});
-      build();
+      const humans=[MPC.picks[0],msg.pick];
+      const descriptors=[...humans,...mpBotDescriptors(humans,MPC.total,MPC.country)];
+      startMPGame(descriptors,0,MPC,{mode:'online',role:'host',code,chan,ready:[0,0]});
+      mpSend({type:'init',cfg:mpCfgPayload(),descriptors});
     }else if(started)handleOnlineData(msg);
   });
+  MPC.chan=chan;
   chan.subscribe(st=>{
     if(st==='SUBSCRIBED')mpStatus('Aguardando conexão do Jogador 2...');
     else if(st==='CHANNEL_ERROR'||st==='TIMED_OUT')mpStatus('Erro de conexão com o servidor ('+st+'). Recarregue e tente de novo.');
@@ -2581,6 +2670,7 @@ function joinOnlineMP(){
   if(!window.supabase)return toast('Supabase indisponível no momento');
   const code=($('#mpcodein')?.value||'').trim().toUpperCase();
   if(code.length<4)return toast('Digite um código válido');
+  MPC={mode:'online',role:'guest',code,picks:[],chan:null};
   app.innerHTML=ghost()+logo+`<div class="mpbox fade">
     <h2>ENTRANDO NA SALA ${code}</h2>
     <p id="mpst" style="color:var(--mu)">Conectando ao servidor...</p>
@@ -2588,48 +2678,71 @@ function joinOnlineMP(){
   </div>`;
   let started=false,helloTimer=null;
   const chan=mpChannel(code,msg=>{
-    if(msg.type==='init'&&!started){
-      started=true;
+    if(msg.type==='cfg'&&!started&&!MPC.cfgReceived){
+      MPC.cfgReceived=true;
+      Object.assign(MPC,msg.cfg);
+      MPC.picks=[msg.taken[0]];
       if(helloTimer)clearInterval(helloTimer);
-      startLocalMP(msg.country);
-      g.h=1;
-      Object.assign(g,msg.state);
-      g.mp={mode:'online',role:'guest',code,chan,ready:[0,0]};
-      build();
+      toast('Sala encontrada: '+(MPC.country==='br'?'Brasil':'EUA')+' · '+MPC.total+' jogadores');
+      mpPartyScreen(1);
+    }else if(msg.type==='init'&&!started){
+      started=true;
+      Object.assign(MPC,msg.cfg);
+      startMPGame(msg.descriptors,1,MPC,{mode:'online',role:'guest',code,chan,ready:[0,0]});
     }else if(started)handleOnlineData(msg);
   });
+  MPC.chan=chan;
   chan.subscribe(st=>{
     if(st==='SUBSCRIBED'){
-      mpStatus('Sala encontrada, aguardando o anfitrião iniciar...');
-      const hello=()=>{if(!started)chan.send({type:'broadcast',event:'msg',payload:{type:'hello'}})};
+      mpStatus('Sala encontrada, aguardando o anfitrião...');
+      const hello=()=>{if(!MPC.cfgReceived)chan.send({type:'broadcast',event:'msg',payload:{type:'hello'}})};
       hello();
       helloTimer=setInterval(hello,2000);
-      setTimeout(()=>{if(!started){clearInterval(helloTimer);mpStatus('Ninguém respondeu nessa sala. Confira o código e se o anfitrião está com a sala aberta.')}},30000);
+      setTimeout(()=>{if(!MPC.cfgReceived){clearInterval(helloTimer);mpStatus('Ninguém respondeu nessa sala. Confira o código e se o anfitrião está com a sala aberta.')}},30000);
     }else if(st==='CHANNEL_ERROR'||st==='TIMED_OUT')mpStatus('Erro de conexão com o servidor ('+st+'). Recarregue e tente de novo.');
   });
+}
+function mpGuestSendPick(){
+  app.innerHTML=ghost()+logo+`<div class="mpbox fade">
+    <h2>CANDIDATO ESCOLHIDO</h2>
+    <p id="mpst" style="color:var(--mu)">Aguardando o anfitrião iniciar a partida...</p>
+  </div>`;
+  const send=()=>mpSend({type:'pick',pick:MPC.picks[1]});
+  send();
+  MPC.pickTimer=setInterval(()=>{if(!g||!g.mp)send();else clearInterval(MPC.pickTimer)},2000);
 }
 
 function submitOnlinePlan(){
   const me=g.h;
   g.mp.ready[me]=1;
-  mpSend({type:'plan',k:me,pl:g.pl[me],pln:g.pln[me]});
-  if(g.mp.ready[0]&&g.mp.ready[1]){
-    g.mp.ready=[0,0];
-    resolveAllPlans();
-  }else{
+  if(g.mp.role==='guest'){
+    mpSend({type:'plan',k:me,pl:g.pl[me],pln:g.pln[me]});
     toast('⏳ Aguardando o adversário encerrar o turno...');
+  }else{
+    mpMaybeResolve();
   }
 }
-
+function mpMaybeResolve(){
+  if(!(g.mp.ready[0]&&g.mp.ready[1])){
+    toast('⏳ Aguardando o adversário encerrar o turno...');
+    return;
+  }
+  g.mp.ready=[0,0];
+  g.cs.forEach((c,k)=>{if(c.act&&k>1)aiPlan(k)});
+  const plans=g.cs.map((_,k)=>({pl:g.pl[k],pln:g.pln[k]}));
+  mpSend({type:'resolve',plans});
+  resolveAllPlans();
+}
 function handleOnlineData(msg){
-  if(msg.type==='plan'){
+  if(msg.type==='plan'&&g.mp.role==='host'){
     g.pl[msg.k]=msg.pl;
     g.pln[msg.k]=msg.pln;
     g.mp.ready[msg.k]=1;
-    if(g.mp.ready[0]&&g.mp.ready[1]){
-      g.mp.ready=[0,0];
-      resolveAllPlans();
-    }
+    if(g.mp.ready[0])mpMaybeResolve();
+  }else if(msg.type==='resolve'&&g.mp.role==='guest'){
+    msg.plans.forEach((p,k)=>{g.pl[k]=p.pl;g.pln[k]=p.pln});
+    g.mp.ready=[0,0];
+    resolveAllPlans();
   }
 }
 
